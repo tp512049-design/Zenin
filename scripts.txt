@@ -1,361 +1,331 @@
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local GuiService = game:GetService("GuiService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
--- Trạng thái tính năng
-local State = {
-	Noclip = false,
-	WalkSpeed = 16,
-	JumpPower = 50,
-	AutoTP = false,
-	TargetName = "",
-	Minimized = false
+local SkillsConfig = {
+	{ Name = "Chiêu 1", Enabled = false },
+	{ Name = "Chiêu 2", Enabled = false },
+	{ Name = "Chiêu 3", Enabled = false },
+	{ Name = "Chiêu 4", Enabled = false },
+	{ Name = "Phím G (Ô 5)", Enabled = false },
 }
 
-local MAX_STAT = 700
+local PollInterval = 0.08
+local AutoAllEnabled = false
+local Minimized = false
+local FixedToolNames = {}
 
-local function clampStat(val)
-	local num = tonumber(val)
-	if not num then return nil end
-	return math.clamp(num, 0, MAX_STAT)
-end
+-- Lấy và cố định danh sách tên Tool theo đúng thứ tự ban đầu
+local function cacheToolOrder(forceRefresh)
+	if #FixedToolNames > 0 and not forceRefresh then
+		return
+	end
 
-local function getCharacterParts(char)
-	local parts = {}
-	if not char then return parts end
-	for _, obj in ipairs(char:GetDescendants()) do
-		if obj:IsA("BasePart") then
-			table.insert(parts, obj)
+	FixedToolNames = {}
+	local char = LocalPlayer.Character
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+
+	-- Nếu đang cầm Tool trên tay thì cất về túi trước để lấy đúng thứ tự gốc
+	if char then
+		local equipped = char:FindFirstChildOfClass("Tool")
+		if equipped and backpack then
+			equipped.Parent = backpack
+			task.wait(0.05)
 		end
 	end
-	return parts
-end
 
-local function applyStats()
-	local char = LocalPlayer.Character
-	if not char then return end
-	local humanoid = char:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid.UseJumpPower = true
-		humanoid.WalkSpeed = State.WalkSpeed
-		humanoid.JumpPower = State.JumpPower
-	end
-end
-
-local function findTargetPlayer(query)
-	if not query or query == "" then return nil end
-	local q = string.lower(query)
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer then
-			local nameMatch = string.find(string.lower(plr.Name), q, 1, true)
-			local dispMatch = string.find(string.lower(plr.DisplayName), q, 1, true)
-			if nameMatch or dispMatch then
-				return plr
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if item:IsA("Tool") then
+				table.insert(FixedToolNames, item.Name)
 			end
 		end
 	end
+end
+
+-- Tìm đúng Tool theo tên đã cố định
+local function getToolByFixedIndex(index)
+	cacheToolOrder(false)
+	local targetName = FixedToolNames[index]
+	if not targetName then return nil end
+
+	local char = LocalPlayer.Character
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+
+	if char then
+		local t = char:FindFirstChild(targetName)
+		if t and t:IsA("Tool") then return t end
+	end
+	if backpack then
+		local t = backpack:FindFirstChild(targetName)
+		if t and t:IsA("Tool") then return t end
+	end
+
 	return nil
 end
 
-local function teleportToPlayer(targetPlr)
-	local myChar = LocalPlayer.Character
-	local targetChar = targetPlr and targetPlr.Character
-	if not myChar or not targetChar then return false end
+-- Chạm nhanh vào giữa màn hình để tung chiêu
+local function fastTapCenter()
+	local cam = workspace.CurrentCamera
+	local screenSize = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local inset = GuiService:GetGuiInset()
+	local midX = screenSize.X * 0.5
+	local midY = (screenSize.Y * 0.45) + inset.Y
 
-	local myRoot = myChar:FindFirstChild("HumanoidRootPart")
-	local targetRoot = targetChar:FindFirstChild("HumanoidRootPart")
-	if myRoot and targetRoot then
-		local targetCFrame = targetRoot.CFrame * CFrame.new(0, 2, 4)
-		myRoot.AssemblyLinearVelocity = Vector3.zero
-		myRoot.CFrame = targetCFrame
-		return true
-	end
-	return false
+	pcall(function()
+		VirtualInputManager:SendTouchEvent(1, 0, midX, midY)
+		task.wait(0.015)
+		VirtualInputManager:SendTouchEvent(1, 2, midX, midY)
+	end)
+	pcall(function()
+		VirtualInputManager:SendMouseButtonEvent(midX, midY, 0, true, game, 1)
+		task.wait(0.015)
+		VirtualInputManager:SendMouseButtonEvent(midX, midY, 0, false, game, 1)
+	end)
 end
 
--- Vòng lặp Noclip, giữ chỉ số & Auto TP
-RunService.Stepped:Connect(function()
+local function activateSkillByIndex(index)
 	local char = LocalPlayer.Character
-	if char then
-		if State.Noclip then
-			for _, part in ipairs(getCharacterParts(char)) do
-				if part.CanCollide then
-					part.CanCollide = false
-				end
-			end
-		end
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
 
-		local humanoid = char:FindFirstChildOfClass("Humanoid")
-		if humanoid then
-			humanoid.UseJumpPower = true
-			if humanoid.WalkSpeed ~= State.WalkSpeed then
-				humanoid.WalkSpeed = State.WalkSpeed
-			end
-			if humanoid.JumpPower ~= State.JumpPower then
-				humanoid.JumpPower = State.JumpPower
-			end
-		end
+	local targetTool = getToolByFixedIndex(index)
+	if not targetTool then return end
+
+	local lowerName = string.lower(targetTool.Name)
+	if string.find(lowerName, "locked", 1, true) or string.find(lowerName, "cấp độ", 1, true) then
+		return
 	end
-end)
 
-task.spawn(function()
-	while true do
-		if State.AutoTP then
-			local target = findTargetPlayer(State.TargetName)
-			if target then
-				teleportToPlayer(target)
-			end
-		end
-		task.wait(0.15)
+	if targetTool.Parent ~= char then
+		pcall(function()
+			hum:EquipTool(targetTool)
+		end)
+		task.wait(0.03)
 	end
-end)
 
+	pcall(function()
+		targetTool:Activate()
+	end)
+	fastTapCenter()
+end
+
+-- Tự động cập nhật lại thứ tự chiêu khi nhân vật hồi sinh hoặc đổi trái
 LocalPlayer.CharacterAdded:Connect(function()
-	task.wait(0.25)
-	applyStats()
+	task.wait(1)
+	cacheToolOrder(true)
 end)
 
--- Xóa GUI cũ nếu chạy lại script
-local oldGui = PlayerGui:FindFirstChild("ZeninMobileHub")
+-- Xóa GUI cũ nếu chạy lại
+local oldGui = PlayerGui:FindFirstChild("ZeninAutoSkillGui")
 if oldGui then
 	oldGui:Destroy()
 end
 
--- Tạo giao diện gọn trên điện thoại
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ZeninMobileHub"
+ScreenGui.Name = "ZeninAutoSkillGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = PlayerGui
 
 local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 270, 0, 285)
-MainFrame.Position = UDim2.new(0.05, 0, 0.2, 0)
+MainFrame.Size = UDim2.new(0, 245, 0, 340)
+MainFrame.Position = UDim2.new(0.65, 0, 0.06, 0)
 MainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Draggable = true
 MainFrame.Parent = ScreenGui
-
-local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 10)
-MainCorner.Parent = MainFrame
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
 
 local TopBar = Instance.new("Frame")
 TopBar.Size = UDim2.new(1, 0, 0, 34)
 TopBar.BackgroundColor3 = Color3.fromRGB(33, 37, 47)
 TopBar.BorderSizePixel = 0
 TopBar.Parent = MainFrame
-
-local TopCorner = Instance.new("UICorner")
-TopCorner.CornerRadius = UDim.new(0, 10)
-TopCorner.Parent = TopBar
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
 
 local TitleLabel = Instance.new("TextLabel")
 TitleLabel.Size = UDim2.new(1, -40, 1, 0)
 TitleLabel.Position = UDim2.new(0, 10, 0, 0)
 TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "ZENIN HUB (MAX 700)"
+TitleLabel.Text = "AUTO CHIÊU V6 (SIÊU NHANH)"
 TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleLabel.TextSize = 13
+TitleLabel.TextSize = 11
 TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 TitleLabel.Parent = TopBar
 
-local ToggleBtn = Instance.new("TextButton")
-ToggleBtn.Size = UDim2.new(0, 28, 0, 24)
-ToggleBtn.Position = UDim2.new(1, -33, 0.5, -12)
-ToggleBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 78)
-ToggleBtn.Text = "-"
-ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ToggleBtn.TextSize = 16
-ToggleBtn.Font = Enum.Font.GothamBold
-ToggleBtn.Parent = TopBar
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 28, 0, 24)
+MinBtn.Position = UDim2.new(1, -33, 0.5, -12)
+MinBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 78)
+MinBtn.Text = "-"
+MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MinBtn.TextSize = 16
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.Parent = TopBar
 
 local Body = Instance.new("Frame")
-Body.Size = UDim2.new(1, -16, 1, -44)
+Body.Size = UDim2.new(1, -16, 1, -42)
 Body.Position = UDim2.new(0, 8, 0, 38)
 Body.BackgroundTransparency = 1
 Body.Parent = MainFrame
 
--- Nút Noclip
-local NoclipBtn = Instance.new("TextButton")
-NoclipBtn.Size = UDim2.new(1, 0, 0, 34)
-NoclipBtn.Position = UDim2.new(0, 0, 0, 0)
-NoclipBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-NoclipBtn.Text = "Đi xuyên tường (Noclip): TẮT"
-NoclipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-NoclipBtn.TextSize = 12
-NoclipBtn.Font = Enum.Font.GothamBold
-NoclipBtn.Parent = Body
+local AutoAllBtn = Instance.new("TextButton")
+AutoAllBtn.Size = UDim2.new(1, 0, 0, 30)
+AutoAllBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+AutoAllBtn.Text = "Tự Động Đánh Tất Cả: TẮT"
+AutoAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+AutoAllBtn.TextSize = 12
+AutoAllBtn.Font = Enum.Font.GothamBold
+AutoAllBtn.Parent = Body
 
--- Tốc chạy (Max 700)
-local SpeedBox = Instance.new("TextBox")
-SpeedBox.Size = UDim2.new(0.62, -4, 0, 32)
-SpeedBox.Position = UDim2.new(0, 0, 0, 42)
-SpeedBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-SpeedBox.Text = tostring(State.WalkSpeed)
-SpeedBox.PlaceholderText = "Tốc chạy (0-700)"
-SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedBox.TextSize = 12
-SpeedBox.Font = Enum.Font.Gotham
-SpeedBox.ClearTextOnFocus = false
-SpeedBox.Parent = Body
+local SyncBtn = Instance.new("TextButton")
+SyncBtn.Size = UDim2.new(1, 0, 0, 26)
+SyncBtn.Position = UDim2.new(0, 0, 0, 35)
+SyncBtn.BackgroundColor3 = Color3.fromRGB(217, 119, 6)
+SyncBtn.Text = "Làm Mới Thứ Tự Chiêu"
+SyncBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+SyncBtn.TextSize = 11
+SyncBtn.Font = Enum.Font.GothamBold
+SyncBtn.Parent = Body
 
-local SpeedApply = Instance.new("TextButton")
-SpeedApply.Size = UDim2.new(0.38, 0, 0, 32)
-SpeedApply.Position = UDim2.new(0.62, 4, 0, 42)
-SpeedApply.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-SpeedApply.Text = "Set Speed"
-SpeedApply.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedApply.TextSize = 12
-SpeedApply.Font = Enum.Font.GothamBold
-SpeedApply.Parent = Body
+local RateBox = Instance.new("TextBox")
+RateBox.Size = UDim2.new(0.62, -4, 0, 26)
+RateBox.Position = UDim2.new(0, 0, 0, 66)
+RateBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
+RateBox.Text = tostring(PollInterval)
+RateBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+RateBox.TextSize = 12
+RateBox.Font = Enum.Font.Gotham
+RateBox.ClearTextOnFocus = false
+RateBox.Parent = Body
 
--- Lực nhảy (Max 700)
-local JumpBox = Instance.new("TextBox")
-JumpBox.Size = UDim2.new(0.62, -4, 0, 32)
-JumpBox.Position = UDim2.new(0, 0, 0, 82)
-JumpBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-JumpBox.Text = tostring(State.JumpPower)
-JumpBox.PlaceholderText = "Lực nhảy (0-700)"
-JumpBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-JumpBox.TextSize = 12
-JumpBox.Font = Enum.Font.Gotham
-JumpBox.ClearTextOnFocus = false
-JumpBox.Parent = Body
+local RateApplyBtn = Instance.new("TextButton")
+RateApplyBtn.Size = UDim2.new(0.38, 0, 0, 26)
+RateApplyBtn.Position = UDim2.new(0.62, 4, 0, 66)
+RateApplyBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+RateApplyBtn.Text = "Set Nhịp"
+RateApplyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+RateApplyBtn.TextSize = 11
+RateApplyBtn.Font = Enum.Font.GothamBold
+RateApplyBtn.Parent = Body
 
-local JumpApply = Instance.new("TextButton")
-JumpApply.Size = UDim2.new(0.38, 0, 0, 32)
-JumpApply.Position = UDim2.new(0.62, 4, 0, 82)
-JumpApply.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-JumpApply.Text = "Set Jump"
-JumpApply.TextColor3 = Color3.fromRGB(255, 255, 255)
-JumpApply.TextSize = 12
-JumpApply.Font = Enum.Font.GothamBold
-JumpApply.Parent = Body
+local ListFrame = Instance.new("ScrollingFrame")
+ListFrame.Size = UDim2.new(1, 0, 1, -98)
+ListFrame.Position = UDim2.new(0, 0, 0, 98)
+ListFrame.BackgroundTransparency = 1
+ListFrame.ScrollBarThickness = 4
+ListFrame.CanvasSize = UDim2.new(0, 0, 0, #SkillsConfig * 36)
+ListFrame.Parent = Body
 
--- Nhập tên người chơi mục tiêu
-local TargetBox = Instance.new("TextBox")
-TargetBox.Size = UDim2.new(1, 0, 0, 32)
-TargetBox.Position = UDim2.new(0, 0, 0, 124)
-TargetBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-TargetBox.Text = ""
-TargetBox.PlaceholderText = "Nhập tên hoặc DisplayName người chơi..."
-TargetBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-TargetBox.TextSize = 12
-TargetBox.Font = Enum.Font.Gotham
-TargetBox.ClearTextOnFocus = false
-TargetBox.Parent = Body
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.Padding = UDim.new(0, 5)
+UIListLayout.Parent = ListFrame
 
--- Bay tới 1 lần / Auto TP
-local TpOnceBtn = Instance.new("TextButton")
-TpOnceBtn.Size = UDim2.new(0.48, -3, 0, 34)
-TpOnceBtn.Position = UDim2.new(0, 0, 0, 164)
-TpOnceBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-TpOnceBtn.Text = "Bay tới ngay"
-TpOnceBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-TpOnceBtn.TextSize = 12
-TpOnceBtn.Font = Enum.Font.GothamBold
-TpOnceBtn.Parent = Body
+local skillButtons = {}
 
-local AutoTpBtn = Instance.new("TextButton")
-AutoTpBtn.Size = UDim2.new(0.52, -3, 0, 34)
-AutoTpBtn.Position = UDim2.new(0.48, 3, 0, 164)
-AutoTpBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-AutoTpBtn.Text = "Auto TP: TẮT"
-AutoTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-AutoTpBtn.TextSize = 12
-AutoTpBtn.Font = Enum.Font.GothamBold
-AutoTpBtn.Parent = Body
+for i, skill in ipairs(SkillsConfig) do
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 30)
+	row.BackgroundTransparency = 1
+	row.Parent = ListFrame
 
-local StatusLabel = Instance.new("TextLabel")
-StatusLabel.Size = UDim2.new(1, 0, 0, 28)
-StatusLabel.Position = UDim2.new(0, 0, 0, 204)
-StatusLabel.BackgroundTransparency = 1
-StatusLabel.Text = "Sẵn sàng | Giới hạn: 0 - 700"
-StatusLabel.TextColor3 = Color3.fromRGB(180, 190, 210)
-StatusLabel.TextSize = 11
-StatusLabel.Font = Enum.Font.Gotham
-StatusLabel.TextWrapped = true
-StatusLabel.Parent = Body
+	local toggleBtn = Instance.new("TextButton")
+	toggleBtn.Size = UDim2.new(0.72, -4, 1, 0)
+	toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+	toggleBtn.Text = skill.Name .. ": TẮT"
+	toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	toggleBtn.TextSize = 11
+	toggleBtn.Font = Enum.Font.GothamBold
+	toggleBtn.Parent = row
 
--- Gắn sự kiện nút bấm
-ToggleBtn.MouseButton1Click:Connect(function()
-	State.Minimized = not State.Minimized
-	Body.Visible = not State.Minimized
-	ToggleBtn.Text = State.Minimized and "+" or "-"
-	MainFrame.Size = State.Minimized and UDim2.new(0, 270, 0, 34) or UDim2.new(0, 270, 0, 285)
+	local onceBtn = Instance.new("TextButton")
+	onceBtn.Size = UDim2.new(0.28, 0, 1, 0)
+	onceBtn.Position = UDim2.new(0.72, 4, 0, 0)
+	onceBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+	onceBtn.Text = "Bấm"
+	onceBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	onceBtn.TextSize = 11
+	onceBtn.Font = Enum.Font.GothamBold
+	onceBtn.Parent = row
+
+	local function refreshBtn()
+		if skill.Enabled then
+			toggleBtn.Text = skill.Name .. ": BẬT"
+			toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+		else
+			toggleBtn.Text = skill.Name .. ": TẮT"
+			toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+		end
+	end
+
+	toggleBtn.MouseButton1Click:Connect(function()
+		skill.Enabled = not skill.Enabled
+		refreshBtn()
+	end)
+
+	onceBtn.MouseButton1Click:Connect(function()
+		activateSkillByIndex(i)
+	end)
+
+	skillButtons[i] = { index = i, skill = skill, refresh = refreshBtn }
+end
+
+SyncBtn.MouseButton1Click:Connect(function()
+	cacheToolOrder(true)
+	SyncBtn.Text = "Đã lưu: " .. tostring(#FixedToolNames) .. " chiêu"
+	task.delay(1.5, function()
+		if SyncBtn then SyncBtn.Text = "Làm Mới Thứ Tự Chiêu" end
+	end)
 end)
 
-NoclipBtn.MouseButton1Click:Connect(function()
-	State.Noclip = not State.Noclip
-	if State.Noclip then
-		NoclipBtn.Text = "Đi xuyên tường (Noclip): BẬT"
-		NoclipBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
-		StatusLabel.Text = "Đã bật xuyên tường"
+MinBtn.MouseButton1Click:Connect(function()
+	Minimized = not Minimized
+	Body.Visible = not Minimized
+	MinBtn.Text = Minimized and "+" or "-"
+	MainFrame.Size = Minimized and UDim2.new(0, 245, 0, 34) or UDim2.new(0, 245, 0, 340)
+end)
+
+RateApplyBtn.MouseButton1Click:Connect(function()
+	local val = tonumber(RateBox.Text)
+	if val and val >= 0.05 then
+		PollInterval = val
 	else
-		NoclipBtn.Text = "Đi xuyên tường (Noclip): TẮT"
-		NoclipBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-		local char = LocalPlayer.Character
-		if char then
-			for _, part in ipairs(getCharacterParts(char)) do
-				if part.Name ~= "HumanoidRootPart" then
-					part.CanCollide = true
-				end
+		PollInterval = 0.08
+		RateBox.Text = "0.08"
+	end
+end)
+
+AutoAllBtn.MouseButton1Click:Connect(function()
+	AutoAllEnabled = not AutoAllEnabled
+	if AutoAllEnabled then
+		AutoAllBtn.Text = "Tự Động Đánh Tất Cả: BẬT"
+		AutoAllBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+	else
+		AutoAllBtn.Text = "Tự Động Đánh Tất Cả: TẮT"
+		AutoAllBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+	end
+
+	for _, item in ipairs(skillButtons) do
+		item.skill.Enabled = AutoAllEnabled
+		item.refresh()
+	end
+end)
+
+cacheToolOrder(true)
+
+task.spawn(function()
+	while ScreenGui and ScreenGui.Parent do
+		for i, skill in ipairs(SkillsConfig) do
+			if skill.Enabled then
+				activateSkillByIndex(i)
+				task.wait(0.08)
 			end
 		end
-		StatusLabel.Text = "Đã tắt xuyên tường"
-	end
-end)
-
-SpeedApply.MouseButton1Click:Connect(function()
-	local val = clampStat(SpeedBox.Text)
-	if val then
-		State.WalkSpeed = val
-		SpeedBox.Text = tostring(val)
-		applyStats()
-		StatusLabel.Text = "Tốc chạy hiện tại: " .. tostring(val)
-	else
-		StatusLabel.Text = "Nhập số hợp lệ (0 - 700)"
-	end
-end)
-
-JumpApply.MouseButton1Click:Connect(function()
-	local val = clampStat(JumpBox.Text)
-	if val then
-		State.JumpPower = val
-		JumpBox.Text = tostring(val)
-		applyStats()
-		StatusLabel.Text = "Lực nhảy hiện tại: " .. tostring(val)
-	else
-		StatusLabel.Text = "Nhập số hợp lệ (0 - 700)"
-	end
-end)
-
-TargetBox:GetPropertyChangedSignal("Text"):Connect(function()
-	State.TargetName = TargetBox.Text
-end)
-
-TpOnceBtn.MouseButton1Click:Connect(function()
-	local target = findTargetPlayer(TargetBox.Text)
-	if target and teleportToPlayer(target) then
-		StatusLabel.Text = "Đã dịch chuyển tới: " .. target.Name
-	else
-		StatusLabel.Text = "Không tìm thấy người chơi phù hợp"
-	end
-end)
-
-AutoTpBtn.MouseButton1Click:Connect(function()
-	State.AutoTP = not State.AutoTP
-	if State.AutoTP then
-		AutoTpBtn.Text = "Auto TP: BẬT"
-		AutoTpBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
-		StatusLabel.Text = "Đang tự động bay theo mục tiêu"
-	else
-		AutoTpBtn.Text = "Auto TP: TẮT"
-		AutoTpBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-		StatusLabel.Text = "Đã tắt Auto TP"
+		task.wait(PollInterval)
 	end
 end)
