@@ -1,117 +1,143 @@
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local GuiService = game:GetService("GuiService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
--- Trạng thái tính năng
-local State = {
-	Noclip = false,
-	WalkSpeed = 16,
-	JumpPower = 50,
-	AutoTP = false,
-	TargetName = "",
-	Minimized = false
+local SkillsConfig = {
+        { Name = "Chiêu 1", Enabled = false },
+        { Name = "Chiêu 2", Enabled = false },
+        { Name = "Chiêu 3", Enabled = false },
+        { Name = "Chiêu 4", Enabled = false },
+        { Name = "Phím G (Ô 5)", Enabled = false },
 }
 
-local MAX_STAT = 700
+local PollInterval = 0.08
+local AutoAllEnabled = false
+local Minimized = false
+local FixedToolNames = {}
 
-local function clampStat(val)
-	local num = tonumber(val)
-	if not num then return nil end
-	return math.clamp(num, 0, MAX_STAT)
+-- Lấy và cố định danh sách tên Tool theo đúng thứ tự ban đầu
+local function cacheToolOrder(forceRefresh)
+        if #FixedToolNames > 0 and not forceRefresh then
+                return
+        end
+
+        FixedToolNames = {}
+        local char = LocalPlayer.Character
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+
+        -- Nếu đang cầm Tool trên tay thì cất về túi trước để lấy đúng thứ tự gốc
+        if char then
+                local equipped = char:FindFirstChildOfClass("Tool")
+                if equipped and backpack then
+                        equipped.Parent = backpack
+                        task.wait(0.05)
+                end
+        end
+
+        if backpack then
+                for _, item in ipairs(backpack:GetChildren()) do
+                        if item:IsA("Tool") then
+                                table.insert(FixedToolNames, item.Name)
+                        end
+                end
+        end
 end
 
-local function getCharacterParts(char)
-	local parts = {}
-	if not char then return parts end
-	for _, obj in ipairs(char:GetDescendants()) do
-		if obj:IsA("BasePart") then
-			table.insert(parts, obj)
-		end
-	end
-	return parts
+-- Tìm đúng Tool theo tên đã cố định
+local function getToolByFixedIndex(index)
+        cacheToolOrder(false)
+        local targetName = FixedToolNames[index]
+        if not targetName then return nil end
+
+        local char = LocalPlayer.Character
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+
+        if char then
+                local t = char:FindFirstChild(targetName)
+                if t and t:IsA("Tool") then return t end
+        end
+        if backpack then
+                local t = backpack:FindFirstChild(targetName)
+                if t and t:IsA("Tool") then return t end
+        end
+
+        return nil
 end
 
-local function applyStats()
-	local char = LocalPlayer.Character
-	if not char then return end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum then
-		pcall(function()
-			hum.UseJumpPower = true
-			hum.WalkSpeed = State.WalkSpeed
-			hum.JumpPower = State.JumpPower
-		end)
-	end
+-- Chạm nhanh vào giữa màn hình để tung chiêu
+local function fastTapCenter()
+        local cam = workspace.CurrentCamera
+        local screenSize = cam and cam.ViewportSize or Vector2.new(1280, 720)
+        local inset = GuiService:GetGuiInset()
+        local midX = screenSize.X * 0.5
+        local midY = (screenSize.Y * 0.45) + inset.Y
+
+        pcall(function()
+                VirtualInputManager:SendTouchEvent(1, 0, midX, midY)
+                task.wait(0.015)
+                VirtualInputManager:SendTouchEvent(1, 2, midX, midY)
+        end)
+        pcall(function()
+                VirtualInputManager:SendMouseButtonEvent(midX, midY, 0, true, game, 1)
+                task.wait(0.015)
+                VirtualInputManager:SendMouseButtonEvent(midX, midY, 0, false, game, 1)
+        end)
 end
 
-local function findTargetCharacter()
-	local query = string.lower(string.gsub(State.TargetName or "", "^%s*(.-)%s*$", "%1"))
-	if query == "" then return nil end
+local function activateSkillByIndex(index)
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
 
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer then
-			local nMatch = string.find(string.lower(plr.Name), query, 1, true)
-			local dMatch = string.find(string.lower(plr.DisplayName), query, 1, true)
-			if (nMatch or dMatch) and plr.Character then
-				local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-				local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-				if hrp and hum and hum.Health > 0 then
-					return plr.Character, hrp
-				end
-			end
-		end
-	end
+        local targetTool = getToolByFixedIndex(index)
+        if not targetTool then return end
 
-	return nil
+        local lowerName = string.lower(targetTool.Name)
+        if string.find(lowerName, "locked", 1, true) or string.find(lowerName, "cấp độ", 1, true) then
+                return
+        end
+
+        if targetTool.Parent ~= char then
+                pcall(function()
+                        hum:EquipTool(targetTool)
+                end)
+                task.wait(0.03)
+        end
+
+        pcall(function()
+                targetTool:Activate()
+        end)
+        fastTapCenter()
 end
 
-RunService.Stepped:Connect(function()
-	local char = LocalPlayer.Character
-	if State.Noclip and char then
-		for _, part in ipairs(getCharacterParts(char)) do
-			if part.CanCollide then
-				part.CanCollide = false
-			end
-		end
-	end
+-- Tự động cập nhật lại thứ tự chiêu khi nhân vật hồi sinh hoặc đổi trái
+LocalPlayer.CharacterAdded:Connect(function()
+        task.wait(1)
+        cacheToolOrder(true)
 end)
 
-RunService.Heartbeat:Connect(function()
-	pcall(applyStats)
-
-	if State.AutoTP then
-		local char = LocalPlayer.Character
-		local myHrp = char and char:FindFirstChild("HumanoidRootPart")
-		local _, targetHrp = findTargetCharacter()
-		if myHrp and targetHrp then
-			pcall(function()
-				myHrp.CFrame = targetHrp.CFrame * CFrame.new(0, 0, 3)
-			end)
-		end
-	end
-end)
-
-local oldGui = PlayerGui:FindFirstChild("ZeninOldHubGui")
+-- Xóa GUI cũ nếu chạy lại
+local oldGui = PlayerGui:FindFirstChild("ZeninAutoSkillGui")
 if oldGui then
-	oldGui:Destroy()
+        oldGui:Destroy()
 end
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ZeninOldHubGui"
+ScreenGui.Name = "ZeninAutoSkillGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = PlayerGui
 
 local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 260, 0, 290)
-MainFrame.Position = UDim2.new(0.08, 0, 0.16, 0)
+MainFrame.Size = UDim2.new(0, 245, 0, 340)
+MainFrame.Position = UDim2.new(0.65, 0, 0.06, 0)
 MainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Draggable = true
 MainFrame.Parent = ScreenGui
-
 Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
 
 local TopBar = Instance.new("Frame")
@@ -119,16 +145,15 @@ TopBar.Size = UDim2.new(1, 0, 0, 34)
 TopBar.BackgroundColor3 = Color3.fromRGB(33, 37, 47)
 TopBar.BorderSizePixel = 0
 TopBar.Parent = MainFrame
-
 Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
 
 local TitleLabel = Instance.new("TextLabel")
 TitleLabel.Size = UDim2.new(1, -40, 1, 0)
 TitleLabel.Position = UDim2.new(0, 10, 0, 0)
 TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "ZENIN HUB (BẢN CŨ)"
+TitleLabel.Text = "AUTO CHIÊU V6 (SIÊU NHANH)"
 TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleLabel.TextSize = 12
+TitleLabel.TextSize = 11
 TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 TitleLabel.Parent = TopBar
@@ -149,95 +174,158 @@ Body.Position = UDim2.new(0, 8, 0, 38)
 Body.BackgroundTransparency = 1
 Body.Parent = MainFrame
 
-local NoclipBtn = Instance.new("TextButton")
-NoclipBtn.Size = UDim2.new(1, 0, 0, 32)
-NoclipBtn.Position = UDim2.new(0, 0, 0, 0)
-NoclipBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-NoclipBtn.Text = "Noclip: TẮT"
-NoclipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-NoclipBtn.TextSize = 12
-NoclipBtn.Font = Enum.Font.GothamBold
-NoclipBtn.Parent = Body
+local AutoAllBtn = Instance.new("TextButton")
+AutoAllBtn.Size = UDim2.new(1, 0, 0, 30)
+AutoAllBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+AutoAllBtn.Text = "Tự Động Đánh Tất Cả: TẮT"
+AutoAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+AutoAllBtn.TextSize = 12
+AutoAllBtn.Font = Enum.Font.GothamBold
+AutoAllBtn.Parent = Body
 
-local SpeedBox = Instance.new("TextBox")
-SpeedBox.Size = UDim2.new(0.62, -4, 0, 28)
-SpeedBox.Position = UDim2.new(0, 0, 0, 38)
-SpeedBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-SpeedBox.Text = tostring(State.WalkSpeed)
-SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedBox.TextSize = 12
-SpeedBox.Font = Enum.Font.Gotham
-SpeedBox.ClearTextOnFocus = false
-SpeedBox.Parent = Body
+local SyncBtn = Instance.new("TextButton")
+SyncBtn.Size = UDim2.new(1, 0, 0, 26)
+SyncBtn.Position = UDim2.new(0, 0, 0, 35)
+SyncBtn.BackgroundColor3 = Color3.fromRGB(217, 119, 6)
+SyncBtn.Text = "Làm Mới Thứ Tự Chiêu"
+SyncBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+SyncBtn.TextSize = 11
+SyncBtn.Font = Enum.Font.GothamBold
+SyncBtn.Parent = Body
 
-local SpeedBtn = Instance.new("TextButton")
-SpeedBtn.Size = UDim2.new(0.38, 0, 0, 28)
-SpeedBtn.Position = UDim2.new(0.62, 4, 0, 38)
-SpeedBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-SpeedBtn.Text = "Set Speed"
-SpeedBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedBtn.TextSize = 11
-SpeedBtn.Font = Enum.Font.GothamBold
-SpeedBtn.Parent = Body
+local RateBox = Instance.new("TextBox")
+RateBox.Size = UDim2.new(0.62, -4, 0, 26)
+RateBox.Position = UDim2.new(0, 0, 0, 66)
+RateBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
+RateBox.Text = tostring(PollInterval)
+RateBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+RateBox.TextSize = 12
+RateBox.Font = Enum.Font.Gotham
+RateBox.ClearTextOnFocus = false
+RateBox.Parent = Body
 
-local JumpBox = Instance.new("TextBox")
-JumpBox.Size = UDim2.new(0.62, -4, 0, 28)
-JumpBox.Position = UDim2.new(0, 0, 0, 72)
-JumpBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-JumpBox.Text = tostring(State.JumpPower)
-JumpBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-JumpBox.TextSize = 12
-JumpBox.Font = Enum.Font.Gotham
-JumpBox.ClearTextOnFocus = false
-JumpBox.Parent = Body
+local RateApplyBtn = Instance.new("TextButton")
+RateApplyBtn.Size = UDim2.new(0.38, 0, 0, 26)
+RateApplyBtn.Position = UDim2.new(0.62, 4, 0, 66)
+RateApplyBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+RateApplyBtn.Text = "Set Nhịp"
+RateApplyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+RateApplyBtn.TextSize = 11
+RateApplyBtn.Font = Enum.Font.GothamBold
+RateApplyBtn.Parent = Body
 
-local JumpBtn = Instance.new("TextButton")
-JumpBtn.Size = UDim2.new(0.38, 0, 0, 28)
-JumpBtn.Position = UDim2.new(0.62, 4, 0, 72)
-JumpBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-JumpBtn.Text = "Set Jump"
-JumpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-JumpBtn.TextSize = 11
-JumpBtn.Font = Enum.Font.GothamBold
-JumpBtn.Parent = Body
+local ListFrame = Instance.new("ScrollingFrame")
+ListFrame.Size = UDim2.new(1, 0, 1, -98)
+ListFrame.Position = UDim2.new(0, 0, 0, 98)
+ListFrame.BackgroundTransparency = 1
+ListFrame.ScrollBarThickness = 4
+ListFrame.CanvasSize = UDim2.new(0, 0, 0, #SkillsConfig * 36)
+ListFrame.Parent = Body
 
-local TargetBox = Instance.new("TextBox")
-TargetBox.Size = UDim2.new(1, 0, 0, 28)
-TargetBox.Position = UDim2.new(0, 0, 0, 108)
-TargetBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-TargetBox.PlaceholderText = "Nhập tên người chơi cần Auto TP..."
-TargetBox.Text = State.TargetName
-TargetBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-TargetBox.TextSize = 12
-TargetBox.Font = Enum.Font.Gotham
-TargetBox.ClearTextOnFocus = false
-TargetBox.Parent = Body
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.Padding = UDim.new(0, 5)
+UIListLayout.Parent = ListFrame
 
-local AutoTpBtn = Instance.new("TextButton")
-AutoTpBtn.Size = UDim2.new(1, 0, 0, 32)
-AutoTpBtn.Position = UDim2.new(0, 0, 0, 142)
-AutoTpBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-AutoTpBtn.Text = "Auto TP: TẮT"
-AutoTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-AutoTpBtn.TextSize = 12
-AutoTpBtn.Font = Enum.Font.GothamBold
-AutoTpBtn.Parent = Body
+local skillButtons = {}
 
-NoclipBtn.MouseButton1Click:Connect(function()
-	State.Noclip = not State.Noclip
-	NoclipBtn.Text = State.Noclip and "Noclip: BẬT" or "Noclip: TẮT"
-	NoclipBtn.BackgroundColor3 = State.Noclip and Color3.fromRGB(22, 163, 74) or Color3.fromRGB(45, 50, 62)
+for i, skill in ipairs(SkillsConfig) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 30)
+        row.BackgroundTransparency = 1
+        row.Parent = ListFrame
+
+        local toggleBtn = Instance.new("TextButton")
+        toggleBtn.Size = UDim2.new(0.72, -4, 1, 0)
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+        toggleBtn.Text = skill.Name .. ": TẮT"
+        toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        toggleBtn.TextSize = 11
+        toggleBtn.Font = Enum.Font.GothamBold
+        toggleBtn.Parent = row
+
+        local onceBtn = Instance.new("TextButton")
+        onceBtn.Size = UDim2.new(0.28, 0, 1, 0)
+        onceBtn.Position = UDim2.new(0.72, 4, 0, 0)
+        onceBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+        onceBtn.Text = "Bấm"
+        onceBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        onceBtn.TextSize = 11
+        onceBtn.Font = Enum.Font.GothamBold
+        onceBtn.Parent = row
+
+        local function refreshBtn()
+                if skill.Enabled then
+                        toggleBtn.Text = skill.Name .. ": BẬT"
+                        toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+                else
+                        toggleBtn.Text = skill.Name .. ": TẮT"
+                        toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+                end
+        end
+
+        toggleBtn.MouseButton1Click:Connect(function()
+                skill.Enabled = not skill.Enabled
+                refreshBtn()
+        end)
+
+        onceBtn.MouseButton1Click:Connect(function()
+                activateSkillByIndex(i)
+        end)
+
+        skillButtons[i] = { index = i, skill = skill, refresh = refreshBtn }
+end
+
+SyncBtn.MouseButton1Click:Connect(function()
+        cacheToolOrder(true)
+        SyncBtn.Text = "Đã lưu: " .. tostring(#FixedToolNames) .. " chiêu"
+        task.delay(1.5, function()
+                if SyncBtn then SyncBtn.Text = "Làm Mới Thứ Tự Chiêu" end
+        end)
 end)
 
-SpeedBtn.MouseButton1Click:Connect(function()
-	local v = clampStat(SpeedBox.Text)
-	if v then
-		State.WalkSpeed = v
-		SpeedBox.Text = tostring(v)
-		applyStats()
-	else
-		SpeedBox.Text = tostring(State.WalkSpeed)
-	end
+MinBtn.MouseButton1Click:Connect(function()
+        Minimized = not Minimized
+        Body.Visible = not Minimized
+        MinBtn.Text = Minimized and "+" or "-"
+        MainFrame.Size = Minimized and UDim2.new(0, 245, 0, 34) or UDim2.new(0, 245, 0, 340)
 end)
 
-JumpBtn
+RateApplyBtn.MouseButton1Click:Connect(function()
+        local val = tonumber(RateBox.Text)
+        if val and val >= 0.05 then
+                PollInterval = val
+        else
+                PollInterval = 0.08
+                RateBox.Text = "0.08"
+        end
+end)
+
+AutoAllBtn.MouseButton1Click:Connect(function()
+        AutoAllEnabled = not AutoAllEnabled
+        if AutoAllEnabled then
+                AutoAllBtn.Text = "Tự Động Đánh Tất Cả: BẬT"
+                AutoAllBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+        else
+                AutoAllBtn.Text = "Tự Động Đánh Tất Cả: TẮT"
+                AutoAllBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+        end
+
+        for _, item in ipairs(skillButtons) do
+                item.skill.Enabled = AutoAllEnabled
+                item.refresh()
+        end
+end)
+
+cacheToolOrder(true)
+
+task.spawn(function()
+        while ScreenGui and ScreenGui.Parent do
+                for i, skill in ipairs(SkillsConfig) do
+                        if skill.Enabled then
+                                activateSkillByIndex(i)
+                                task.wait(0.08)
+                        end
+                end
+                task.wait(PollInterval)
+        end
+end)
