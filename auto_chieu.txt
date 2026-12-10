@@ -1,331 +1,117 @@
-local Players = game:GetService("Players")
-local VirtualInputManager = game:GetService("VirtualInputManager")
-local GuiService = game:GetService("GuiService")
+local Players, VIM, GuiService = game:GetService("Players"), game:GetService("VirtualInputManager"), game:GetService("GuiService")
+local LP, PGui = Players.LocalPlayer, Players.LocalPlayer:WaitForChild("PlayerGui")
 
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-
-local SkillsConfig = {
-        { Name = "Chiêu 1", Enabled = false },
-        { Name = "Chiêu 2", Enabled = false },
-        { Name = "Chiêu 3", Enabled = false },
-        { Name = "Chiêu 4", Enabled = false },
-        { Name = "Phím G (Ô 5)", Enabled = false },
+local Skills = {
+	{Name = "Chiêu 1", On = false},
+	{Name = "Chiêu 2", On = false},
+	{Name = "Chiêu 3", On = false},
+	{Name = "Chiêu 4", On = false},
+	{Name = "Phím G (Ô 5)", On = false},
 }
+local Poll, AutoAll, Min, FixedTools = 0.08, false, false, {}
 
-local PollInterval = 0.08
-local AutoAllEnabled = false
-local Minimized = false
-local FixedToolNames = {}
-
--- Lấy và cố định danh sách tên Tool theo đúng thứ tự ban đầu
-local function cacheToolOrder(forceRefresh)
-        if #FixedToolNames > 0 and not forceRefresh then
-                return
-        end
-
-        FixedToolNames = {}
-        local char = LocalPlayer.Character
-        local backpack = LocalPlayer:FindFirstChild("Backpack")
-
-        -- Nếu đang cầm Tool trên tay thì cất về túi trước để lấy đúng thứ tự gốc
-        if char then
-                local equipped = char:FindFirstChildOfClass("Tool")
-                if equipped and backpack then
-                        equipped.Parent = backpack
-                        task.wait(0.05)
-                end
-        end
-
-        if backpack then
-                for _, item in ipairs(backpack:GetChildren()) do
-                        if item:IsA("Tool") then
-                                table.insert(FixedToolNames, item.Name)
-                        end
-                end
-        end
+local function cacheTools(force)
+	if #FixedTools > 0 and not force then return end
+	FixedTools = {}
+	local char, bp = LP.Character, LP:FindFirstChild("Backpack")
+	if char and bp then
+		local eq = char:FindFirstChildOfClass("Tool")
+		if eq then eq.Parent = bp; task.wait(0.05) end
+	end
+	if bp then
+		for _, item in ipairs(bp:GetChildren()) do
+			if item:IsA("Tool") then table.insert(FixedTools, item.Name) end
+		end
+	end
 end
 
--- Tìm đúng Tool theo tên đã cố định
-local function getToolByFixedIndex(index)
-        cacheToolOrder(false)
-        local targetName = FixedToolNames[index]
-        if not targetName then return nil end
-
-        local char = LocalPlayer.Character
-        local backpack = LocalPlayer:FindFirstChild("Backpack")
-
-        if char then
-                local t = char:FindFirstChild(targetName)
-                if t and t:IsA("Tool") then return t end
-        end
-        if backpack then
-                local t = backpack:FindFirstChild(targetName)
-                if t and t:IsA("Tool") then return t end
-        end
-
-        return nil
+local function getTool(idx)
+	cacheTools(false)
+	local name = FixedTools[idx]
+	if not name then return nil end
+	local char, bp = LP.Character, LP:FindFirstChild("Backpack")
+	return (char and char:FindFirstChild(name)) or (bp and bp:FindFirstChild(name))
 end
 
--- Chạm nhanh vào giữa màn hình để tung chiêu
-local function fastTapCenter()
-        local cam = workspace.CurrentCamera
-        local screenSize = cam and cam.ViewportSize or Vector2.new(1280, 720)
-        local inset = GuiService:GetGuiInset()
-        local midX = screenSize.X * 0.5
-        local midY = (screenSize.Y * 0.45) + inset.Y
-
-        pcall(function()
-                VirtualInputManager:SendTouchEvent(1, 0, midX, midY)
-                task.wait(0.015)
-                VirtualInputManager:SendTouchEvent(1, 2, midX, midY)
-        end)
-        pcall(function()
-                VirtualInputManager:SendMouseButtonEvent(midX, midY, 0, true, game, 1)
-                task.wait(0.015)
-                VirtualInputManager:SendMouseButtonEvent(midX, midY, 0, false, game, 1)
-        end)
+local function tapCenter()
+	local cam = workspace.CurrentCamera
+	local sz = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local x, y = sz.X * 0.5, (sz.Y * 0.45) + GuiService:GetGuiInset().Y
+	pcall(function()
+		VIM:SendTouchEvent(1, 0, x, y); task.wait(0.015); VIM:SendTouchEvent(1, 2, x, y)
+	end)
+	pcall(function()
+		VIM:SendMouseButtonEvent(x, y, 0, true, game, 1); task.wait(0.015); VIM:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
 end
 
-local function activateSkillByIndex(index)
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not hum then return end
-
-        local targetTool = getToolByFixedIndex(index)
-        if not targetTool then return end
-
-        local lowerName = string.lower(targetTool.Name)
-        if string.find(lowerName, "locked", 1, true) or string.find(lowerName, "cấp độ", 1, true) then
-                return
-        end
-
-        if targetTool.Parent ~= char then
-                pcall(function()
-                        hum:EquipTool(targetTool)
-                end)
-                task.wait(0.03)
-        end
-
-        pcall(function()
-                targetTool:Activate()
-        end)
-        fastTapCenter()
+local function useSkill(idx)
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local tool = hum and getTool(idx)
+	if not tool or not tool:IsA("Tool") then return end
+	local low = string.lower(tool.Name)
+	if string.find(low, "locked", 1, true) or string.find(low, "cấp độ", 1, true) then return end
+	if tool.Parent ~= char then pcall(function() hum:EquipTool(tool) end); task.wait(0.03) end
+	pcall(function() tool:Activate() end)
+	tapCenter()
 end
 
--- Tự động cập nhật lại thứ tự chiêu khi nhân vật hồi sinh hoặc đổi trái
-LocalPlayer.CharacterAdded:Connect(function()
-        task.wait(1)
-        cacheToolOrder(true)
+LP.CharacterAdded:Connect(function() task.wait(1); cacheTools(true) end)
+if PGui:FindFirstChild("ZeninAutoSkillGui") then PGui.ZeninAutoSkillGui:Destroy() end
+
+local gui = Instance.new("ScreenGui", PGui); gui.Name = "ZeninAutoSkillGui"; gui.ResetOnSpawn = false
+local main = Instance.new("Frame", gui); main.Size = UDim2.new(0,245,0,340); main.Position = UDim2.new(0.65,0,0.06,0); main.BackgroundColor3 = Color3.fromRGB(22,24,30); main.BorderSizePixel = 0; main.Active = true; main.Draggable = true
+Instance.new("UICorner", main).CornerRadius = UDim.new(0,10)
+
+local top = Instance.new("Frame", main); top.Size = UDim2.new(1,0,0,34); top.BackgroundColor3 = Color3.fromRGB(33,37,47); top.BorderSizePixel = 0
+Instance.new("UICorner", top).CornerRadius = UDim.new(0,10)
+local title = Instance.new("TextLabel", top); title.Size = UDim2.new(1,-40,1,0); title.Position = UDim2.new(0,10,0,0); title.BackgroundTransparency = 1; title.Text = "ZENIN+SAKIE"; title.TextColor3 = Color3.new(1,1,1); title.TextSize = 12; title.Font = Enum.Font.GothamBold; title.TextXAlignment = Enum.TextXAlignment.Left
+local minBtn = Instance.new("TextButton", top); minBtn.Size = UDim2.new(0,28,0,24); minBtn.Position = UDim2.new(1,-33,0.5,-12); minBtn.BackgroundColor3 = Color3.fromRGB(55,62,78); minBtn.Text = "-"; minBtn.TextColor3 = Color3.new(1,1,1); minBtn.TextSize = 16; minBtn.Font = Enum.Font.GothamBold
+
+local body = Instance.new("Frame", main); body.Size = UDim2.new(1,-16,1,-42); body.Position = UDim2.new(0,8,0,38); body.BackgroundTransparency = 1
+local function mkBtn(txt, y, h, w, x, bg)
+	local b = Instance.new("TextButton", body); b.Size = UDim2.new(w or 1, x and -3 or 0, 0, h); b.Position = UDim2.new(x or 0, x and 3 or 0, 0, y); b.BackgroundColor3 = bg or Color3.fromRGB(45,50,62); b.Text = txt; b.TextColor3 = Color3.new(1,1,1); b.TextSize = 11; b.Font = Enum.Font.GothamBold; return b
+end
+
+local autoAllBtn = mkBtn("Tự Động Đánh Tất Cả: TẮT", 0, 30)
+local syncBtn = mkBtn("Làm Mới Thứ Tự Chiêu", 35, 26, 1, 0, Color3.fromRGB(217,119,6))
+local rateBox = Instance.new("TextBox", body); rateBox.Size = UDim2.new(0.62,-4,0,26); rateBox.Position = UDim2.new(0,0,0,66); rateBox.BackgroundColor3 = Color3.fromRGB(34,38,48); rateBox.Text = tostring(Poll); rateBox.TextColor3 = Color3.new(1,1,1); rateBox.TextSize = 12; rateBox.Font = Enum.Font.Gotham; rateBox.ClearTextOnFocus = false
+local rateBtn = mkBtn("Set Nhịp", 66, 26, 0.38, 0.62, Color3.fromRGB(37,99,235))
+
+local list = Instance.new("ScrollingFrame", body); list.Size = UDim2.new(1,0,1,-98); list.Position = UDim2.new(0,0,0,98); list.BackgroundTransparency = 1; list.ScrollBarThickness = 4; list.CanvasSize = UDim2.new(0,0,0,#Skills * 36)
+Instance.new("UIListLayout", list).Padding = UDim.new(0,5)
+
+local btns = {}
+for i, sk in ipairs(Skills) do
+	local row = Instance.new("Frame", list); row.Size = UDim2.new(1,0,0,30); row.BackgroundTransparency = 1
+	local tb = Instance.new("TextButton", row); tb.Size = UDim2.new(0.72,-4,1,0); tb.BackgroundColor3 = Color3.fromRGB(45,50,62); tb.Text = sk.Name..": TẮT"; tb.TextColor3 = Color3.new(1,1,1); tb.TextSize = 11; tb.Font = Enum.Font.GothamBold
+	local ob = Instance.new("TextButton", row); ob.Size = UDim2.new(0.28,0,1,0); ob.Position = UDim2.new(0.72,4,0,0); ob.BackgroundColor3 = Color3.fromRGB(16,185,129); ob.Text = "Bấm"; ob.TextColor3 = Color3.new(1,1,1); ob.TextSize = 11; ob.Font = Enum.Font.GothamBold
+	local function upd() tb.Text = sk.Name..(sk.On and ": BẬT" or ": TẮT"); tb.BackgroundColor3 = sk.On and Color3.fromRGB(22,163,74) or Color3.fromRGB(45,50,62) end
+	tb.MouseButton1Click:Connect(function() sk.On = not sk.On; upd() end)
+	ob.MouseButton1Click:Connect(function() useSkill(i) end)
+	btns[i] = upd
+end
+
+syncBtn.MouseButton1Click:Connect(function()
+	cacheTools(true); syncBtn.Text = "Đã lưu: "..#FixedTools.." chiêu"
+	task.delay(1.5, function() if syncBtn then syncBtn.Text = "Làm Mới Thứ Tự Chiêu" end end)
+end)
+minBtn.MouseButton1Click:Connect(function() Min = not Min; body.Visible = not Min; minBtn.Text = Min and "+" or "-"; main.Size = Min and UDim2.new(0,245,0,34) or UDim2.new(0,245,0,340) end)
+rateBtn.MouseButton1Click:Connect(function() local v = tonumber(rateBox.Text); Poll = (v and v >= 0.05) and v or 0.08; rateBox.Text = tostring(Poll) end)
+autoAllBtn.MouseButton1Click:Connect(function()
+	AutoAll = not AutoAll
+	autoAllBtn.Text = AutoAll and "Tự Động Đánh Tất Cả: BẬT" or "Tự Động Đánh Tất Cả: TẮT"
+	autoAllBtn.BackgroundColor3 = AutoAll and Color3.fromRGB(22,163,74) or Color3.fromRGB(45,50,62)
+	for i, sk in ipairs(Skills) do sk.On = AutoAll; btns[i]() end
 end)
 
--- Xóa GUI cũ nếu chạy lại
-local oldGui = PlayerGui:FindFirstChild("ZeninAutoSkillGui")
-if oldGui then
-        oldGui:Destroy()
-end
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ZeninAutoSkillGui"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.Parent = PlayerGui
-
-local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 245, 0, 340)
-MainFrame.Position = UDim2.new(0.65, 0, 0.06, 0)
-MainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
-MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
-MainFrame.Draggable = true
-MainFrame.Parent = ScreenGui
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
-
-local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 34)
-TopBar.BackgroundColor3 = Color3.fromRGB(33, 37, 47)
-TopBar.BorderSizePixel = 0
-TopBar.Parent = MainFrame
-Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
-
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Size = UDim2.new(1, -40, 1, 0)
-TitleLabel.Position = UDim2.new(0, 10, 0, 0)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "AUTO CHIÊU V6 (SIÊU NHANH)"
-TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleLabel.TextSize = 11
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.Parent = TopBar
-
-local MinBtn = Instance.new("TextButton")
-MinBtn.Size = UDim2.new(0, 28, 0, 24)
-MinBtn.Position = UDim2.new(1, -33, 0.5, -12)
-MinBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 78)
-MinBtn.Text = "-"
-MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-MinBtn.TextSize = 16
-MinBtn.Font = Enum.Font.GothamBold
-MinBtn.Parent = TopBar
-
-local Body = Instance.new("Frame")
-Body.Size = UDim2.new(1, -16, 1, -42)
-Body.Position = UDim2.new(0, 8, 0, 38)
-Body.BackgroundTransparency = 1
-Body.Parent = MainFrame
-
-local AutoAllBtn = Instance.new("TextButton")
-AutoAllBtn.Size = UDim2.new(1, 0, 0, 30)
-AutoAllBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-AutoAllBtn.Text = "Tự Động Đánh Tất Cả: TẮT"
-AutoAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-AutoAllBtn.TextSize = 12
-AutoAllBtn.Font = Enum.Font.GothamBold
-AutoAllBtn.Parent = Body
-
-local SyncBtn = Instance.new("TextButton")
-SyncBtn.Size = UDim2.new(1, 0, 0, 26)
-SyncBtn.Position = UDim2.new(0, 0, 0, 35)
-SyncBtn.BackgroundColor3 = Color3.fromRGB(217, 119, 6)
-SyncBtn.Text = "Làm Mới Thứ Tự Chiêu"
-SyncBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-SyncBtn.TextSize = 11
-SyncBtn.Font = Enum.Font.GothamBold
-SyncBtn.Parent = Body
-
-local RateBox = Instance.new("TextBox")
-RateBox.Size = UDim2.new(0.62, -4, 0, 26)
-RateBox.Position = UDim2.new(0, 0, 0, 66)
-RateBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-RateBox.Text = tostring(PollInterval)
-RateBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-RateBox.TextSize = 12
-RateBox.Font = Enum.Font.Gotham
-RateBox.ClearTextOnFocus = false
-RateBox.Parent = Body
-
-local RateApplyBtn = Instance.new("TextButton")
-RateApplyBtn.Size = UDim2.new(0.38, 0, 0, 26)
-RateApplyBtn.Position = UDim2.new(0.62, 4, 0, 66)
-RateApplyBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-RateApplyBtn.Text = "Set Nhịp"
-RateApplyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-RateApplyBtn.TextSize = 11
-RateApplyBtn.Font = Enum.Font.GothamBold
-RateApplyBtn.Parent = Body
-
-local ListFrame = Instance.new("ScrollingFrame")
-ListFrame.Size = UDim2.new(1, 0, 1, -98)
-ListFrame.Position = UDim2.new(0, 0, 0, 98)
-ListFrame.BackgroundTransparency = 1
-ListFrame.ScrollBarThickness = 4
-ListFrame.CanvasSize = UDim2.new(0, 0, 0, #SkillsConfig * 36)
-ListFrame.Parent = Body
-
-local UIListLayout = Instance.new("UIListLayout")
-UIListLayout.Padding = UDim.new(0, 5)
-UIListLayout.Parent = ListFrame
-
-local skillButtons = {}
-
-for i, skill in ipairs(SkillsConfig) do
-        local row = Instance.new("Frame")
-        row.Size = UDim2.new(1, 0, 0, 30)
-        row.BackgroundTransparency = 1
-        row.Parent = ListFrame
-
-        local toggleBtn = Instance.new("TextButton")
-        toggleBtn.Size = UDim2.new(0.72, -4, 1, 0)
-        toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-        toggleBtn.Text = skill.Name .. ": TẮT"
-        toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        toggleBtn.TextSize = 11
-        toggleBtn.Font = Enum.Font.GothamBold
-        toggleBtn.Parent = row
-
-        local onceBtn = Instance.new("TextButton")
-        onceBtn.Size = UDim2.new(0.28, 0, 1, 0)
-        onceBtn.Position = UDim2.new(0.72, 4, 0, 0)
-        onceBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-        onceBtn.Text = "Bấm"
-        onceBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        onceBtn.TextSize = 11
-        onceBtn.Font = Enum.Font.GothamBold
-        onceBtn.Parent = row
-
-        local function refreshBtn()
-                if skill.Enabled then
-                        toggleBtn.Text = skill.Name .. ": BẬT"
-                        toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
-                else
-                        toggleBtn.Text = skill.Name .. ": TẮT"
-                        toggleBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-                end
-        end
-
-        toggleBtn.MouseButton1Click:Connect(function()
-                skill.Enabled = not skill.Enabled
-                refreshBtn()
-        end)
-
-        onceBtn.MouseButton1Click:Connect(function()
-                activateSkillByIndex(i)
-        end)
-
-        skillButtons[i] = { index = i, skill = skill, refresh = refreshBtn }
-end
-
-SyncBtn.MouseButton1Click:Connect(function()
-        cacheToolOrder(true)
-        SyncBtn.Text = "Đã lưu: " .. tostring(#FixedToolNames) .. " chiêu"
-        task.delay(1.5, function()
-                if SyncBtn then SyncBtn.Text = "Làm Mới Thứ Tự Chiêu" end
-        end)
-end)
-
-MinBtn.MouseButton1Click:Connect(function()
-        Minimized = not Minimized
-        Body.Visible = not Minimized
-        MinBtn.Text = Minimized and "+" or "-"
-        MainFrame.Size = Minimized and UDim2.new(0, 245, 0, 34) or UDim2.new(0, 245, 0, 340)
-end)
-
-RateApplyBtn.MouseButton1Click:Connect(function()
-        local val = tonumber(RateBox.Text)
-        if val and val >= 0.05 then
-                PollInterval = val
-        else
-                PollInterval = 0.08
-                RateBox.Text = "0.08"
-        end
-end)
-
-AutoAllBtn.MouseButton1Click:Connect(function()
-        AutoAllEnabled = not AutoAllEnabled
-        if AutoAllEnabled then
-                AutoAllBtn.Text = "Tự Động Đánh Tất Cả: BẬT"
-                AutoAllBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
-        else
-                AutoAllBtn.Text = "Tự Động Đánh Tất Cả: TẮT"
-                AutoAllBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-        end
-
-        for _, item in ipairs(skillButtons) do
-                item.skill.Enabled = AutoAllEnabled
-                item.refresh()
-        end
-end)
-
-cacheToolOrder(true)
-
+cacheTools(true)
 task.spawn(function()
-        while ScreenGui and ScreenGui.Parent do
-                for i, skill in ipairs(SkillsConfig) do
-                        if skill.Enabled then
-                                activateSkillByIndex(i)
-                                task.wait(0.08)
-                        end
-                end
-                task.wait(PollInterval)
-        end
+	while gui and gui.Parent do
+		for i, sk in ipairs(Skills) do
+			if sk.On then useSkill(i); task.wait(0.08) end
+		end
+		task.wait(Poll)
+	end
 end)
