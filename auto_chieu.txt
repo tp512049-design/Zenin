@@ -1,0 +1,243 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Trạng thái tính năng
+local State = {
+	Noclip = false,
+	WalkSpeed = 16,
+	JumpPower = 50,
+	AutoTP = false,
+	TargetName = "",
+	Minimized = false
+}
+
+local MAX_STAT = 700
+
+local function clampStat(val)
+	local num = tonumber(val)
+	if not num then return nil end
+	return math.clamp(num, 0, MAX_STAT)
+end
+
+local function getCharacterParts(char)
+	local parts = {}
+	if not char then return parts end
+	for _, obj in ipairs(char:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			table.insert(parts, obj)
+		end
+	end
+	return parts
+end
+
+local function applyStats()
+	local char = LocalPlayer.Character
+	if not char then return end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		pcall(function()
+			hum.UseJumpPower = true
+			hum.WalkSpeed = State.WalkSpeed
+			hum.JumpPower = State.JumpPower
+		end)
+	end
+end
+
+local function findTargetCharacter()
+	local query = string.lower(string.gsub(State.TargetName or "", "^%s*(.-)%s*$", "%1"))
+	if query == "" then return nil end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local nMatch = string.find(string.lower(plr.Name), query, 1, true)
+			local dMatch = string.find(string.lower(plr.DisplayName), query, 1, true)
+			if (nMatch or dMatch) and plr.Character then
+				local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+				local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+				if hrp and hum and hum.Health > 0 then
+					return plr.Character, hrp
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+RunService.Stepped:Connect(function()
+	local char = LocalPlayer.Character
+	if State.Noclip and char then
+		for _, part in ipairs(getCharacterParts(char)) do
+			if part.CanCollide then
+				part.CanCollide = false
+			end
+		end
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	pcall(applyStats)
+
+	if State.AutoTP then
+		local char = LocalPlayer.Character
+		local myHrp = char and char:FindFirstChild("HumanoidRootPart")
+		local _, targetHrp = findTargetCharacter()
+		if myHrp and targetHrp then
+			pcall(function()
+				myHrp.CFrame = targetHrp.CFrame * CFrame.new(0, 0, 3)
+			end)
+		end
+	end
+end)
+
+local oldGui = PlayerGui:FindFirstChild("ZeninOldHubGui")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ZeninOldHubGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 260, 0, 290)
+MainFrame.Position = UDim2.new(0.08, 0, 0.16, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 34)
+TopBar.BackgroundColor3 = Color3.fromRGB(33, 37, 47)
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -40, 1, 0)
+TitleLabel.Position = UDim2.new(0, 10, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "ZENIN HUB (BẢN CŨ)"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.TextSize = 12
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = TopBar
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 28, 0, 24)
+MinBtn.Position = UDim2.new(1, -33, 0.5, -12)
+MinBtn.BackgroundColor3 = Color3.fromRGB(55, 62, 78)
+MinBtn.Text = "-"
+MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MinBtn.TextSize = 16
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.Parent = TopBar
+
+local Body = Instance.new("Frame")
+Body.Size = UDim2.new(1, -16, 1, -42)
+Body.Position = UDim2.new(0, 8, 0, 38)
+Body.BackgroundTransparency = 1
+Body.Parent = MainFrame
+
+local NoclipBtn = Instance.new("TextButton")
+NoclipBtn.Size = UDim2.new(1, 0, 0, 32)
+NoclipBtn.Position = UDim2.new(0, 0, 0, 0)
+NoclipBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+NoclipBtn.Text = "Noclip: TẮT"
+NoclipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+NoclipBtn.TextSize = 12
+NoclipBtn.Font = Enum.Font.GothamBold
+NoclipBtn.Parent = Body
+
+local SpeedBox = Instance.new("TextBox")
+SpeedBox.Size = UDim2.new(0.62, -4, 0, 28)
+SpeedBox.Position = UDim2.new(0, 0, 0, 38)
+SpeedBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
+SpeedBox.Text = tostring(State.WalkSpeed)
+SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedBox.TextSize = 12
+SpeedBox.Font = Enum.Font.Gotham
+SpeedBox.ClearTextOnFocus = false
+SpeedBox.Parent = Body
+
+local SpeedBtn = Instance.new("TextButton")
+SpeedBtn.Size = UDim2.new(0.38, 0, 0, 28)
+SpeedBtn.Position = UDim2.new(0.62, 4, 0, 38)
+SpeedBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+SpeedBtn.Text = "Set Speed"
+SpeedBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedBtn.TextSize = 11
+SpeedBtn.Font = Enum.Font.GothamBold
+SpeedBtn.Parent = Body
+
+local JumpBox = Instance.new("TextBox")
+JumpBox.Size = UDim2.new(0.62, -4, 0, 28)
+JumpBox.Position = UDim2.new(0, 0, 0, 72)
+JumpBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
+JumpBox.Text = tostring(State.JumpPower)
+JumpBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+JumpBox.TextSize = 12
+JumpBox.Font = Enum.Font.Gotham
+JumpBox.ClearTextOnFocus = false
+JumpBox.Parent = Body
+
+local JumpBtn = Instance.new("TextButton")
+JumpBtn.Size = UDim2.new(0.38, 0, 0, 28)
+JumpBtn.Position = UDim2.new(0.62, 4, 0, 72)
+JumpBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+JumpBtn.Text = "Set Jump"
+JumpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+JumpBtn.TextSize = 11
+JumpBtn.Font = Enum.Font.GothamBold
+JumpBtn.Parent = Body
+
+local TargetBox = Instance.new("TextBox")
+TargetBox.Size = UDim2.new(1, 0, 0, 28)
+TargetBox.Position = UDim2.new(0, 0, 0, 108)
+TargetBox.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
+TargetBox.PlaceholderText = "Nhập tên người chơi cần Auto TP..."
+TargetBox.Text = State.TargetName
+TargetBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+TargetBox.TextSize = 12
+TargetBox.Font = Enum.Font.Gotham
+TargetBox.ClearTextOnFocus = false
+TargetBox.Parent = Body
+
+local AutoTpBtn = Instance.new("TextButton")
+AutoTpBtn.Size = UDim2.new(1, 0, 0, 32)
+AutoTpBtn.Position = UDim2.new(0, 0, 0, 142)
+AutoTpBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+AutoTpBtn.Text = "Auto TP: TẮT"
+AutoTpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+AutoTpBtn.TextSize = 12
+AutoTpBtn.Font = Enum.Font.GothamBold
+AutoTpBtn.Parent = Body
+
+NoclipBtn.MouseButton1Click:Connect(function()
+	State.Noclip = not State.Noclip
+	NoclipBtn.Text = State.Noclip and "Noclip: BẬT" or "Noclip: TẮT"
+	NoclipBtn.BackgroundColor3 = State.Noclip and Color3.fromRGB(22, 163, 74) or Color3.fromRGB(45, 50, 62)
+end)
+
+SpeedBtn.MouseButton1Click:Connect(function()
+	local v = clampStat(SpeedBox.Text)
+	if v then
+		State.WalkSpeed = v
+		SpeedBox.Text = tostring(v)
+		applyStats()
+	else
+		SpeedBox.Text = tostring(State.WalkSpeed)
+	end
+end)
+
+JumpBtn
