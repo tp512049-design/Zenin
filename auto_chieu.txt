@@ -1,5 +1,6 @@
 local Players, VIM, GuiService = game:GetService("Players"), game:GetService("VirtualInputManager"), game:GetService("GuiService")
-local LP, PGui = Players.LocalPlayer, Players.LocalPlayer:WaitForChild("PlayerGui")
+local LP = Players.LocalPlayer
+local PGui = LP:WaitForChild("PlayerGui")
 
 local Skills = {
 	{Name = "Chiêu 1", On = false},
@@ -60,33 +61,33 @@ end
 LP.CharacterAdded:Connect(function() task.wait(1); cacheTools(true) end)
 if PGui:FindFirstChild("ZeninAutoSkillGui") then PGui.ZeninAutoSkillGui:Destroy() end
 
-local gui = Instance.new("ScreenGui", PGui); gui.Name = "ZeninAutoSkillGui"; gui.ResetOnSpawn = false
-local main = Instance.new("Frame", gui); main.Size = UDim2.new(0,245,0,340); main.Position = UDim2.new(0.65,0,0.06,0); main.BackgroundColor3 = Color3.fromRGB(22,24,30); main.BorderSizePixel = 0; main.Active = true; main.Draggable = true
+local gui = Instance.new("ScreenGui"); gui.Name = "ZeninAutoSkillGui"; gui.ResetOnSpawn = false; gui.Parent = PGui
+local main = Instance.new("Frame"); main.Size = UDim2.new(0,245,0,340); main.Position = UDim2.new(0.65,0,0.06,0); main.BackgroundColor3 = Color3.fromRGB(22,24,30); main.BorderSizePixel = 0; main.Active = true; main.Draggable = true; main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0,10)
 
-local top = Instance.new("Frame", main); top.Size = UDim2.new(1,0,0,34); top.BackgroundColor3 = Color3.fromRGB(33,37,47); top.BorderSizePixel = 0
+local top = Instance.new("Frame"); top.Size = UDim2.new(1,0,0,34); top.BackgroundColor3 = Color3.fromRGB(33,37,47); top.BorderSizePixel = 0; top.Parent = main
 Instance.new("UICorner", top).CornerRadius = UDim.new(0,10)
-local title = Instance.new("TextLabel", top); title.Size = UDim2.new(1,-40,1,0); title.Position = UDim2.new(0,10,0,0); title.BackgroundTransparency = 1; title.Text = "ZENIN+SAKIE"; title.TextColor3 = Color3.new(1,1,1); title.TextSize = 12; title.Font = Enum.Font.GothamBold; title.TextXAlignment = Enum.TextXAlignment.Left
-local minBtn = Instance.new("TextButton", top); minBtn.Size = UDim2.new(0,28,0,24); minBtn.Position = UDim2.new(1,-33,0.5,-12); minBtn.BackgroundColor3 = Color3.fromRGB(55,62,78); minBtn.Text = "-"; minBtn.TextColor3 = Color3.new(1,1,1); minBtn.TextSize = 16; minBtn.Font = Enum.Font.GothamBold
+local title = Instance.new("TextLabel"); title.Size = UDim2.new(1,-40,1,0); title.Position = UDim2.new(0,10,0,0); title.BackgroundTransparency = 1; title.Text = "ZENIN+SAKIE"; title.TextColor3 = Color3.new(1,1,1); title.TextSize = 12; title.Font = Enum.Font.GothamBold; title.TextXAlignment = Enum.TextXAlignment.Left; title.Parent = top
+local minBtn = Instance.new("TextButton"); minBtn.Size = UDim2.new(0,28,0,24); minBtn.Position = UDim2.new(1,-33,0.5,-12); minBtn.BackgroundColor3 = Color3.fromRGB(55,62,78); minBtn.Text = "-"; minBtn.TextColor3 = Color3.new(1,1,1); minBtn.TextSize = 16; minBtn.Font = Enum.Font.GothamBold; minBtn.Parent = top
 
-local body = Instance.new("Frame", main); body.Size = UDim2.new(1,-16,1,-42); body.Position = UDim2.new(0,8,0,38); body.BackgroundTransparency = 1
+local body = Instance.new("Frame"); body.Size = UDim2.new(1,-16,1,-42); body.Position = UDim2.new(0,8,0,38); body.BackgroundTransparency = 1; body.Parent = main
 local function mkBtn(txt, y, h, w, x, bg)
-	local b = Instance.new("TextButton", body); b.Size = UDim2.new(w or 1, x and -3 or 0, 0, h); b.Position = UDim2.new(x or 0, x and 3 or 0, 0, y); b.BackgroundColor3 = bg or Color3.fromRGB(45,50,62); b.Text = txt; b.TextColor3 = Color3.new(1,1,1); b.TextSize = 11; b.Font = Enum.Font.GothamBold; return b
+	local b = Instance.new("TextButton"); b.Size = UDim2.new(w or 1, x and -3 or 0, 0, h); b.Position = UDim2.new(x or 0, x and 3 or 0, 0, y); b.BackgroundColor3 = bg or Color3.fromRGB(45,50,62); b.Text = txt; b.TextColor3 = Color3.new(1,1,1); b.TextSize = 11; b.Font = Enum.Font.GothamBold; b.Parent = body; return b
 end
 
 local autoAllBtn = mkBtn("Tự Động Đánh Tất Cả: TẮT", 0, 30)
 local syncBtn = mkBtn("Làm Mới Thứ Tự Chiêu", 35, 26, 1, 0, Color3.fromRGB(217,119,6))
-local rateBox = Instance.new("TextBox", body); rateBox.Size = UDim2.new(0.62,-4,0,26); rateBox.Position = UDim2.new(0,0,0,66); rateBox.BackgroundColor3 = Color3.fromRGB(34,38,48); rateBox.Text = tostring(Poll); rateBox.TextColor3 = Color3.new(1,1,1); rateBox.TextSize = 12; rateBox.Font = Enum.Font.Gotham; rateBox.ClearTextOnFocus = false
+local rateBox = Instance.new("TextBox"); rateBox.Size = UDim2.new(0.62,-4,0,26); rateBox.Position = UDim2.new(0,0,0,66); rateBox.BackgroundColor3 = Color3.fromRGB(34,38,48); rateBox.Text = tostring(Poll); rateBox.TextColor3 = Color3.new(1,1,1); rateBox.TextSize = 12; rateBox.Font = Enum.Font.Gotham; rateBox.ClearTextOnFocus = false; rateBox.Parent = body
 local rateBtn = mkBtn("Set Nhịp", 66, 26, 0.38, 0.62, Color3.fromRGB(37,99,235))
 
-local list = Instance.new("ScrollingFrame", body); list.Size = UDim2.new(1,0,1,-98); list.Position = UDim2.new(0,0,0,98); list.BackgroundTransparency = 1; list.ScrollBarThickness = 4; list.CanvasSize = UDim2.new(0,0,0,#Skills * 36)
-Instance.new("UIListLayout", list).Padding = UDim.new(0,5)
+local list = Instance.new("ScrollingFrame"); list.Size = UDim2.new(1,0,1,-98); list.Position = UDim2.new(0,0,0,98); list.BackgroundTransparency = 1; list.ScrollBarThickness = 4; list.CanvasSize = UDim2.new(0,0,0,#Skills * 36); list.Parent = body
+local layout = Instance.new("UIListLayout"); layout.Padding = UDim.new(0,5); layout.Parent = list
 
 local btns = {}
 for i, sk in ipairs(Skills) do
-	local row = Instance.new("Frame", list); row.Size = UDim2.new(1,0,0,30); row.BackgroundTransparency = 1
-	local tb = Instance.new("TextButton", row); tb.Size = UDim2.new(0.72,-4,1,0); tb.BackgroundColor3 = Color3.fromRGB(45,50,62); tb.Text = sk.Name..": TẮT"; tb.TextColor3 = Color3.new(1,1,1); tb.TextSize = 11; tb.Font = Enum.Font.GothamBold
-	local ob = Instance.new("TextButton", row); ob.Size = UDim2.new(0.28,0,1,0); ob.Position = UDim2.new(0.72,4,0,0); ob.BackgroundColor3 = Color3.fromRGB(16,185,129); ob.Text = "Bấm"; ob.TextColor3 = Color3.new(1,1,1); ob.TextSize = 11; ob.Font = Enum.Font.GothamBold
+	local row = Instance.new("Frame"); row.Size = UDim2.new(1,0,0,30); row.BackgroundTransparency = 1; row.Parent = list
+	local tb = Instance.new("TextButton"); tb.Size = UDim2.new(0.72,-4,1,0); tb.BackgroundColor3 = Color3.fromRGB(45,50,62); tb.Text = sk.Name..": TẮT"; tb.TextColor3 = Color3.new(1,1,1); tb.TextSize = 11; tb.Font = Enum.Font.GothamBold; tb.Parent = row
+	local ob = Instance.new("TextButton"); ob.Size = UDim2.new(0.28,0,1,0); ob.Position = UDim2.new(0.72,4,0,0); ob.BackgroundColor3 = Color3.fromRGB(16,185,129); ob.Text = "Bấm"; ob.TextColor3 = Color3.new(1,1,1); ob.TextSize = 11; ob.Font = Enum.Font.GothamBold; ob.Parent = row
 	local function upd() tb.Text = sk.Name..(sk.On and ": BẬT" or ": TẮT"); tb.BackgroundColor3 = sk.On and Color3.fromRGB(22,163,74) or Color3.fromRGB(45,50,62) end
 	tb.MouseButton1Click:Connect(function() sk.On = not sk.On; upd() end)
 	ob.MouseButton1Click:Connect(function() useSkill(i) end)
